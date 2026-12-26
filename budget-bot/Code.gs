@@ -520,6 +520,28 @@ function incomeText() {
     '\n\n<b>Сравнение:</b>\n' + changeLines(cols, 'inc') + moversText(cols, 'inc') +
     (notes.length ? '\n\n' + notes.join('\n') : '');
   if (cur) t += `\n\n<b>${cap(MON_N[now.getMonth()])} (идёт):</b> пришло ${mm(kindTotal(cur, 'inc'))} млн, из них зарплата ${mm(catSum(cur, 'inc', 'Зарплата'))} млн.`;
+  t += salaryText(cols);
+  return t;
+}
+/** Зарплата: текущий месяц против каждого из прошлых — всего и по примечаниям (оклад, бонус…). */
+function salaryText(cols) {
+  const C = 'Зарплата', last = cols[cols.length - 1], prev = cols.slice(0, -1);
+  if (!cols.some((m) => catSum(m.t, 'inc', C))) return '';
+  const lab = `${cap(MON_N[last.first.getMonth()])}${last.partial ? '*' : ''}`;
+  const cmp = (f) => prev.slice().reverse().map((m) => {
+    const a = f(last.t), b = f(m.t);
+    return `${MON_DAT[m.first.getMonth()]}: ${signed(a - b)}${b ? ` (${pctS(a, b)})` : ''}`;
+  }).join(' · ');
+  const notes = {};
+  cols.forEach((m) => Object.keys((m.t.inc[C] || { notes: {} }).notes).forEach((n) => { notes[n] = (notes[n] || 0) + noteSum(m.t, 'inc', C, n); }));
+  let t = `\n\n<b>💼 Зарплата — ${lab} против прошлых месяцев</b>\n` +
+    `<b>Всего:</b> ${lab} ${mm(catSum(last.t, 'inc', C))} млн; ${prev.map((m) => `${MON_S[m.first.getMonth()]} ${mm(catSum(m.t, 'inc', C))}`).join(' · ')}\n` +
+    `   к ${cmp((x) => catSum(x, 'inc', C))} млн`;
+  Object.keys(notes).sort((x, y) => notes[y] - notes[x]).forEach((n) => {
+    const f = (x) => noteSum(x, 'inc', C, n);
+    t += `\n<b>${esc(n === NO_NOTE ? 'Оклад' : n)}:</b> ${lab} ${mm(f(last.t))}; ${prev.map((m) => `${MON_S[m.first.getMonth()]} ${mm(f(m.t))}`).join(' · ')}\n   к ${cmp(f)} млн`;
+  });
+  if (last.partial) t += '\n<i>* месяц ещё идёт — часть выплат может прийти позже.</i>';
   return t;
 }
 
