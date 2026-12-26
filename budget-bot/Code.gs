@@ -19,7 +19,7 @@ function foodGroup(note) {
   return 'Кафе/еда';
 }
 const KEYBOARD = {
-  keyboard: [[{ text: '📈 Расходы' }, { text: '💰 Доходы' }]],
+  keyboard: [[{ text: '📈 Расходы' }, { text: '💰 Доходы' }], [{ text: '🔄 Обновить' }]],
   resize_keyboard: true,
   is_persistent: true,
 };
@@ -123,7 +123,7 @@ function handle(u) {
   if (/^\/expenses|^📈/.test(text)) { send('⏳ Считаю расходы…'); return [].concat(expensesText()).forEach((m) => send(m)); }
   if (/^\/income|^💰/.test(text)) { send('⏳ Считаю доходы…'); return [].concat(incomeText()).forEach((m) => send(m)); }
   if (/^\/clean/.test(text)) { const n = cleanupExports(); return send(n ? `🧹 Убрал в корзину ${n} старых экспортов MoneyLover.` : 'Лишних экспортов нет 👍'); }
-  if (/^\/reset/.test(text)) { clearHistory(); return send('Готово: прошлые месяцы пересчитаю заново при следующем запросе.'); }
+  if (/^\/reset|^\/import|^\/update|^🔄/.test(text)) { send('⏳ Обновляю данные…'); return send(refreshText()); }
   send('Нажмите <b>📈 Расходы</b> или <b>💰 Доходы</b>. /help — подсказка.');
 }
 
@@ -131,11 +131,11 @@ function welcome() {
   send('Привет! Я показываю анализ доходов и расходов из MoneyLover.\n\n' +
     '📈 <b>Расходы</b> — по категориям MoneyLover, примечания как подкатегории: 3 последних полных месяца и текущий, сравнение с текущим.\n' +
     '💰 <b>Доходы</b> — то же для доходов, плюс расходы и остаток.\n\n' +
-    'Чтобы обновить данные, выгрузите MoneyLover на Google Диск (кошелёк «Итого», период — нужный месяц) и нажмите кнопку: я сам возьму самый свежий файл. Отвечаю в течение минуты.');
+    '🔄 <b>Обновить</b> — после новой выгрузки MoneyLover на Google Диск (кошелёк «Итого», период — нужный месяц): пересчитаю все месяцы и покажу, какие файлы взял. Отвечаю в течение минуты.');
 }
 function help() {
   send('<b>Команды</b>\n📈 /expenses — расходы по месяцам\n💰 /income — доходы по месяцам\n' +
-    '/clean — убрать старые экспорты MoneyLover в корзину\n/reset — пересчитать прошлые месяцы заново\n\n' +
+    '🔄 /update — взять свежие экспорты и пересчитать все месяцы заново\n/clean — убрать старые экспорты MoneyLover в корзину\n\n' +
     'Данные берутся из экспортов MoneyLover на Google Диске. Раз в неделю бот сам убирает лишние старые экспорты.');
 }
 
@@ -407,6 +407,29 @@ function moversText(months, kind) {
   if (up.length) t += `\n\n<b>${kind === 'exp' ? 'Выросло' : 'Больше пришло'} в ${mon}:</b>\n` + up.map((d) => `${kind === 'exp' ? '🔴' : '🟢'} ${d[0]}: +${mm(d[1])} млн (${mm(d[2])} против ${mm(d[3])})`).join('\n');
   if (down.length) t += `\n\n<b>${kind === 'exp' ? 'Уменьшилось' : 'Меньше пришло'}:</b>\n${kind === 'exp' ? '🟢' : '🔴'} ` + down.map((d) => `${d[0]} −${mm(d[1])}`).join(' · ') + ' млн';
   return t;
+}
+/** Ручное обновление: забываем кэш, заново ищем экспорты и показываем, какой файл взят за каждый месяц. */
+function refreshText() {
+  clearHistory();
+  EXPORT_LIST = null;
+  const now = new Date(), tz = Session.getScriptTimeZone();
+  const when = (f) => Utilities.formatDate(f.getDateCreated(), tz, 'dd.MM HH:mm');
+  const nm = (f) => { const n = f.getName(), p = n.match(/\d{2}\/\d{2}\/\d{4}-\d{2}\/\d{2}\/\d{4}/); return esc((/Итого/.test(n) ? 'Итого ' : 'Пластик ') + (p ? p[0] : n)); };
+  const lines = [];
+  for (let i = 3; i >= 1; i--) {
+    const first = new Date(now.getFullYear(), now.getMonth() - i, 1), last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+    const f = findExportForMonth(first, last);
+    lines.push(f ? `✅ ${cap(MON_N[first.getMonth()])}: ${nm(f)} (выгружен ${when(f)})`
+      : `❌ ${cap(MON_N[first.getMonth()])}: нет полного экспорта`);
+    if (f) monthTotals(first);
+  }
+  const cf = findExport(new Date(now.getTime() - 40 * 864e5), now);
+  lines.push(cf ? `✅ ${cap(MON_N[now.getMonth()])} (идёт): ${nm(cf)} (выгружен ${when(cf)})`
+    : `❌ ${cap(MON_N[now.getMonth()])} (идёт): нет экспорта за этот месяц`);
+  const bad = lines.some((l) => l[0] === '❌');
+  return '<b>🔄 Данные обновлены</b>\n' + lines.join('\n') +
+    (bad ? '\n\nДля ❌ выгрузите MoneyLover на Диск: «Итого» → Экспорт → период за этот месяц целиком (для прошлых — уже после конца месяца), потом снова 🔄.' : '') +
+    '\n\nТеперь нажмите 📈 Расходы или 💰 Доходы.';
 }
 function missingText(months) {
   const miss = months.filter((m) => !m.t);
