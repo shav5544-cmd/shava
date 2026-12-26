@@ -457,7 +457,30 @@ function expensesText() {
       `\nБез кредитов в том же темпе выйдет ~${mm(noLoans / days * dim)} млн за месяц (в ${MON_PREP[months[2].first.getMonth()]} — ${mm(prevNoLoans)} млн).`;
   }
   t += cashWalletText(now);
-  return parts.concat([t]);
+  const top = cur ? topText(now, months, cur) : '';
+  return parts.concat([t]).concat(top ? [top] : []);
+}
+/** Самые крупные траты текущего месяца и сколько уходило на ту же категорию в 3 прошлых месяцах. */
+function topText(now, months, cur, n) {
+  const file = findExport(new Date(now.getTime() - 40 * 864e5), now);
+  if (!file) return '';
+  const first = monthStart(now);
+  const rows = readExportAll(file).filter((r) => r.d >= first && r.d <= now && r.s < 0 && !r.cashWallet && !/^(Погашение|Наличка)$/.test(r.cat))
+    .sort((x, y) => x.s - y.s).slice(0, n || 10);
+  if (!rows.length) return '';
+  const seen = {};
+  const lines = rows.map((r, i) => {
+    const c = r.cat || 'Без категории', note = r.note ? ' — ' + esc(r.note) : '';
+    const past = months.map((m) => `${MON_S[m.first.getMonth()]} ${mm(catSum(m.t, 'exp', c))}`).join(' · ');
+    const avg = months.reduce((a, m) => a + catSum(m.t, 'exp', c), 0) / months.length;
+    const flag = !avg ? ' 🆕' : -r.s > avg ? ' 🔴' : '';
+    const head = `${i + 1}. <b>${mm(-r.s)} млн</b> · ${r.d.getDate()} ${MON[r.d.getMonth()]} · ${esc(c)}${note}${flag}`;
+    if (seen[c]) return head;
+    seen[c] = 1;
+    return head + `\n    <i>${esc(c)}: сейчас ${mm(catSum(cur, 'exp', c))} · ${past}</i>`;
+  });
+  return `<b>💸 Самые крупные траты в ${MON_PREP[now.getMonth()]}</b>\n` + lines.join('\n') +
+    '\n\n<i>Курсивом — вся категория: сейчас и в 3 прошлых месяцах, млн. 🔴 — одна покупка больше, чем обычно уходит на категорию за месяц; 🆕 — в прошлые 3 месяца на это не тратили. Кредиты и снятие наличных не входят — они в таблице выше.</i>';
 }
 /** Справка: на что ушли наличные (кошелёк «Наличка») в текущем месяце. В итоги не входит — там уже есть снятие. */
 function cashWalletText(now) {
